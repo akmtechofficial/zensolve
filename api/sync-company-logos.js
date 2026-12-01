@@ -1,4 +1,4 @@
-import { adminDb, adminStorage, verifyAuthToken } from './_firebaseAdmin.js';
+import { getAdminDb, getAdminStorage, verifyAuthToken } from './_firebaseAdmin.js';
 
 const cleanLogo = (url) => {
   if (!url || typeof url !== 'string') return '';
@@ -31,6 +31,12 @@ export default async function handler(req, res) {
     const isSuperAdmin = Boolean(caller.admin === true || caller.email === 'admin@zensolve.in');
     if (!isSuperAdmin) {
       return res.status(403).json({ error: 'Forbidden: Super Admin access required.' });
+    }
+
+    const adminDb = await getAdminDb();
+    const adminStorage = await getAdminStorage();
+    if (!adminDb) {
+      return res.status(500).json({ error: 'Firestore Admin SDK is not configured on this server.' });
     }
 
     const [usersSnap, jobsSnap] = await Promise.all([

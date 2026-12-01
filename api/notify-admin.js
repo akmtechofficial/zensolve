@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
-import { adminDb, verifyAuthToken } from './_firebaseAdmin.js';
+import { verifyAuthToken } from './_firebaseAdmin.js';
 import { escapeHtml } from './_utils.js';
 import { checkRateLimit } from './_rateLimiter.js';
 
