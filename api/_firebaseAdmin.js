@@ -1,33 +1,36 @@
-import admin from 'firebase-admin';
+import { initializeApp, getApps, cert, applicationDefault } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 
 // Initialize Firebase Admin Singleton
-if (!admin.apps.length) {
+if (!getApps().length) {
   try {
     let credential = null;
     if (process.env.FIREBASE_SERVICE_ACCOUNT) {
       try {
         const rawJson = Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT, 'base64').toString('utf8');
         const parsed = JSON.parse(rawJson);
-        credential = admin.credential.cert(parsed);
+        credential = cert(parsed);
       } catch {
         try {
           const parsed = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-          credential = admin.credential.cert(parsed);
+          credential = cert(parsed);
         } catch (e) {
           console.warn('Failed parsing FIREBASE_SERVICE_ACCOUNT:', e.message);
         }
       }
     }
 
-    admin.initializeApp({
-      credential: credential || admin.credential.applicationDefault(),
+    initializeApp({
+      credential: credential || applicationDefault(),
       projectId: process.env.FIREBASE_PROJECT_ID || 'zensolve-info',
       storageBucket: process.env.FIREBASE_STORAGE_BUCKET || 'zensolve-info.appspot.com',
     });
   } catch (err) {
     // If running in development without credentials, initialize with project ID
     try {
-      admin.initializeApp({
+      initializeApp({
         projectId: 'zensolve-info',
         storageBucket: 'zensolve-info.appspot.com',
       });
@@ -37,9 +40,9 @@ if (!admin.apps.length) {
   }
 }
 
-export const adminAuth = admin.auth();
-export const adminDb = admin.firestore();
-export const adminStorage = admin.storage();
+export const adminAuth = getAuth();
+export const adminDb = getFirestore();
+export const adminStorage = getStorage();
 
 /**
  * Extracts and verifies Firebase ID Token from Authorization header
@@ -84,4 +87,4 @@ export async function verifyAuthToken(req) {
   }
 }
 
-export default admin;
+export default { adminAuth, adminDb, adminStorage, verifyAuthToken };
