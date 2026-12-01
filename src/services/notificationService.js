@@ -1,7 +1,24 @@
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
+import { db, auth } from '../firebaseConfig';
 
 const MAX_DAILY_REMINDERS = 3;
+
+const getAuthHeaders = async () => {
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+  if (auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) {
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+    } catch (tokenErr) {
+      console.warn('ID Token fetch notice:', tokenErr);
+    }
+  }
+  return headers;
+};
 
 /**
  * Gets formatted current date string (YYYY-MM-DD) in local time
@@ -47,11 +64,10 @@ export const getDailyReminderStatus = (uid, userData = null) => {
  */
 export const notifyAdminNewCompany = async (companyData) => {
   try {
+    const headers = await getAuthHeaders();
     const response = await fetch('/api/notify-admin', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify(companyData),
     });
 
@@ -93,11 +109,10 @@ export const resendVerificationReminder = async (companyData, userData = null) =
   const storageKey = `zensolve_reminders_${uid}_${today}`;
 
   try {
+    const headers = await getAuthHeaders();
     const response = await fetch('/api/notify-admin', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         ...companyData,
         isReminder: true,
@@ -107,7 +122,11 @@ export const resendVerificationReminder = async (companyData, userData = null) =
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
-      throw new Error(err.error || 'Failed to dispatch reminder email to mail server.');
+      throw new Error(
+        err.error ||
+          err.details ||
+          `Failed to dispatch reminder email (HTTP ${response.status}).`
+      );
     }
 
     // Persist counter in localStorage
