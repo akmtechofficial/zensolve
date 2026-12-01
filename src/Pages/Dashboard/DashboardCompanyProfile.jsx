@@ -84,6 +84,26 @@ const DashboardCompanyProfile = () => {
         setUploadProgress(progress);
       });
       setCompanyInfo((prev) => ({ ...prev, logoUrl: res.downloadURL }));
+
+      // Immediately persist the uploaded logo to Firestore, publicCompanies, and company jobs
+      try {
+        await setDoc(
+          doc(db, 'users', user.uid),
+          {
+            logo: res.downloadURL,
+            companyLogo: res.downloadURL,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        await syncCompanyProfileAssets(user.uid, {
+          companyName: companyInfo.name,
+          logo: res.downloadURL,
+        });
+      } catch (persistErr) {
+        console.warn('Immediate logo persist notice:', persistErr);
+      }
+
       setUploadProgress(0);
     } catch (error) {
       console.error('Logo upload error:', error);

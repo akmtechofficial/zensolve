@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
-import { getAdminCompanies, updateCompanyApproval } from '../../services/recruitmentService';
+import {
+  getAdminCompanies,
+  updateCompanyApproval,
+  syncCompanyProfileAssets,
+  cleanCompanyLogo,
+} from '../../services/recruitmentService';
 import { useAuth } from '../../components/useAuth';
 import {
   FaBuilding,
@@ -14,6 +19,7 @@ import {
   FaGlobe,
   FaMapMarkerAlt,
   FaPlus,
+  FaSyncAlt,
 } from 'react-icons/fa';
 
 const AdminCompanies = () => {
@@ -25,6 +31,53 @@ const AdminCompanies = () => {
   const [actionLoading, setActionLoading] = useState(null);
   const [decisionModal, setDecisionModal] = useState(null); // { company, action: 'approve' | 'reject' | 'suspend' }
   const [decisionNote, setDecisionNote] = useState('');
+  const [syncingLogos, setSyncingLogos] = useState(false);
+  const [syncResult, setSyncResult] = useState(null);
+
+  const handleSyncAllLogos = async () => {
+    if (!user || syncingLogos) return;
+    setSyncingLogos(true);
+    setSyncResult(null);
+    try {
+      const idToken = await user.getIdToken();
+      const apiRes = await fetch('/api/sync-company-logos', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      }).then((r) => r.json()).catch(() => null);
+
+      // Also sync client-side for every approved company with a valid logo in users/{uid}
+      let clientSynced = 0;
+      for (const c of companies) {
+        const logo = cleanCompanyLogo(c.logo || c.companyLogo || c.companyData?.logo);
+        if (logo && (c.approved || c.status === 'approved')) {
+          await syncCompanyProfileAssets(c.id, {
+            companyName: c.companyName,
+            industry: c.industry,
+            location: c.location,
+            website: c.website,
+            about: c.description || c.about,
+            logo,
+          });
+          clientSynced += 1;
+        }
+      }
+
+      await fetchCompanies();
+      setSyncResult(
+        apiRes?.success
+          ? apiRes.message
+          : `Synced logos for ${clientSynced} approved companies and their job listings.`
+      );
+    } catch (err) {
+      console.error('Logo sync error:', err);
+      setSyncResult('Failed to sync logos: ' + err.message);
+    } finally {
+      setSyncingLogos(false);
+    }
+  };
 
   const fetchCompanies = async () => {
     setLoading(true);
@@ -137,18 +190,38 @@ const AdminCompanies = () => {
           ))}
         </div>
 
-        {/* Search Bar */}
-        <div className="relative w-full md:w-72">
-          <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search company, HR, email..."
-            className="w-full pl-9 pr-4 py-2.5 rounded-2xl glass-input text-xs text-slate-900 placeholder:text-slate-400 font-medium"
-          />
+        {/* Search Bar & Sync Logos */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+          <button
+            type="button"
+            onClick={handleSyncAllLogos}
+            disabled={syncingLogos || loading}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            title="Sync uploaded company logos from Storage & User profiles to public directory & jobs"
+          >
+            <FaSyncAlt className={syncingLogos ? 'animate-spin' : ''} />
+            <span>{syncingLogos ? 'Syncing Logos...' : 'Sync All Logos'}</span>
+          </button>
+
+          <div className="relative w-full md:w-72">
+            <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search company, HR, email..."
+              className="w-full pl-9 pr-4 py-2.5 rounded-2xl glass-input text-xs text-slate-900 placeholder:text-slate-400 font-medium"
+            />
+          </div>
         </div>
       </div>
+
+      {syncResult && (
+        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+          <span>{syncResult}</span>
+          <button onClick={() => setSyncResult(null)} className="text-slate-500 hover:text-slate-700 font-bold ml-3">×</button>
+        </div>
+      )}
 
       {/* Companies Table */}
       <div className="glass-surface-2 glass-specular rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">

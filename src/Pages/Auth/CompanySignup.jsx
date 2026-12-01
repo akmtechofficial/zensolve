@@ -481,7 +481,7 @@ const CompanySignup = () => {
                     <span>{logoFile ? 'Change Logo' : 'Upload File (Max 500KB)'}</span>
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      accept="image/png,image/jpeg,image/webp"
                       onChange={handleLogoFileChange}
                       className="hidden"
                     />
