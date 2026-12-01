@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import DashboardLayout from './DashboardLayout';
-import { createJob, updateJob, getJobById } from '../../services/recruitmentService';
+import { createJob, updateJob, getJobById, cleanCompanyLogo } from '../../services/recruitmentService';
 import { notifyAdminOfNewJob } from '../../services/emailService';
 import { Button } from '../../components/ui/Button';
 import JobCard from '../../components/JobCard';
@@ -101,7 +101,7 @@ const DashboardPostJob = () => {
     position: '',
     // Agency name — auto-filled from HR profile, read-only
     companyName: userData?.companyName || userData?.companyData?.companyName || '',
-    companyLogo: userData?.logo || userData?.companyData?.logo || '',
+    companyLogo: cleanCompanyLogo(userData?.logo || userData?.companyLogo || userData?.companyData?.logo || ''),
     // The actual client company where the vacancy exists
     clientCompanyName: '',
     clientCompanyLocation: '',
@@ -157,7 +157,7 @@ const DashboardPostJob = () => {
           setFormData({
             position: existing.position || '',
             companyName: existing.companyName || userData?.companyName || userData?.companyData?.companyName || '',
-            companyLogo: existing.companyLogo || userData?.logo || userData?.companyData?.logo || '',
+            companyLogo: cleanCompanyLogo(existing.companyLogo || userData?.logo || userData?.companyLogo || userData?.companyData?.logo || ''),
             clientCompanyName: existing.clientCompanyName || '',
             clientCompanyLocation: existing.clientCompanyLocation || '',
             category: isStandardCategory ? existing.category : 'Others',
@@ -232,7 +232,7 @@ const DashboardPostJob = () => {
       setFormData((prev) => ({
         ...prev,
         companyName: prev.companyName || userData.companyName || userData.companyData?.companyName || '',
-        companyLogo: prev.companyLogo || userData.logo || userData.companyData?.logo || '',
+        companyLogo: cleanCompanyLogo(prev.companyLogo || userData.logo || userData.companyLogo || userData.companyData?.logo || ''),
         location: prev.location || userData.location || userData.companyData?.location || '',
       }));
       setLocationsList((prev) => {

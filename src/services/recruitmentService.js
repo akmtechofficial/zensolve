@@ -19,6 +19,17 @@ import {
    ========================================================================= */
 
 /**
+ * Strips the legacy default website logo fallback ('/zen.jpeg') so only
+ * genuine company-uploaded logos are returned.
+ */
+export const cleanCompanyLogo = (url) => {
+  if (!url || typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (trimmed === "/zen.jpeg" || trimmed === "zen.jpeg") return "";
+  return trimmed;
+};
+
+/**
  * Fetch all jobs from Firestore with optional filtering
  */
 export const getJobs = async (filters = {}) => {
@@ -44,8 +55,37 @@ export const getJobs = async (filters = {}) => {
         ...data,
         position: data.position || data.title || "Job Position",
         companyName: data.companyName || data.company || "Hiring Company",
+        companyLogo: cleanCompanyLogo(data.companyLogo),
       };
     });
+
+    // Enrich any job missing a custom logo from publicCompanies
+    if (jobs.some((j) => !j.companyLogo)) {
+      try {
+        const pubSnap = await getDocs(collection(db, "publicCompanies"));
+        const logoById = new Map();
+        const logoByName = new Map();
+        pubSnap.docs.forEach((d) => {
+          const cData = d.data();
+          const cLogo = cleanCompanyLogo(cData.logo || cData.companyLogo);
+          if (cLogo) {
+            logoById.set(d.id, cLogo);
+            if (cData.companyName) logoByName.set(cData.companyName.trim().toLowerCase(), cLogo);
+            if (cData.name) logoByName.set(cData.name.trim().toLowerCase(), cLogo);
+          }
+        });
+        jobs = jobs.map((j) => {
+          if (j.companyLogo) return j;
+          const resolved =
+            (j.companyId && logoById.get(j.companyId)) ||
+            (j.companyName && logoByName.get(j.companyName.trim().toLowerCase())) ||
+            "";
+          return resolved ? { ...j, companyLogo: resolved } : j;
+        });
+      } catch (enrichErr) {
+        // Non-fatal if publicCompanies lookup fails
+      }
+    }
 
     if (filters.search) {
       const queryStr = filters.search.toLowerCase();
@@ -881,27 +921,82 @@ export const getInternalNotes = async (applicationId) => {
  */
 export const getCompanies = async () => {
   try {
-    const publicCompRef = collection(db, "publicCompanies");
-    const snap = await getDocs(publicCompRef);
-    let companies = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const [publicSnap, activeJobs] = await Promise.all([
+      getDocs(collection(db, "publicCompanies")),
+      getJobs({ onlyActive: true }),
+    ]);
+
+    // Build job-based lookup for openRolesCount and fallback custom logos
+    const jobsByCompanyId = new Map();
+    const jobsByCompanyName = new Map();
+    activeJobs.forEach((job) => {
+      if (job.companyId) {
+        const entry = jobsByCompanyId.get(job.companyId) || { count: 0, logo: "" };
+        entry.count += 1;
+        if (!entry.logo && cleanCompanyLogo(job.companyLogo)) {
+          entry.logo = cleanCompanyLogo(job.companyLogo);
+        }
+        jobsByCompanyId.set(job.companyId, entry);
+      }
+      if (job.companyName) {
+        const key = job.companyName.trim().toLowerCase();
+        const entry = jobsByCompanyName.get(key) || { count: 0, logo: "" };
+        entry.count += 1;
+        if (!entry.logo && cleanCompanyLogo(job.companyLogo)) {
+          entry.logo = cleanCompanyLogo(job.companyLogo);
+        }
+        jobsByCompanyName.set(key, entry);
+      }
+    });
+
+    let companies = publicSnap.docs.map((d) => {
+      const data = d.data();
+      const nameKey = (data.companyName || data.name || "").trim().toLowerCase();
+      const byId = jobsByCompanyId.get(d.id);
+      const byName = nameKey ? jobsByCompanyName.get(nameKey) : null;
+
+      const resolvedLogo =
+        cleanCompanyLogo(data.logo) ||
+        cleanCompanyLogo(data.companyLogo) ||
+        cleanCompanyLogo(data.logoUrl) ||
+        byId?.logo ||
+        byName?.logo ||
+        "";
+
+      const openRolesCount = byId?.count || byName?.count || data.openRolesCount || 0;
+
+      return {
+        id: d.id,
+        ...data,
+        name: data.name || data.companyName || "Partner Organization",
+        companyName: data.companyName || data.name || "Partner Organization",
+        logo: resolvedLogo,
+        companyLogo: resolvedLogo,
+        openRolesCount,
+      };
+    });
 
     // Fallback: if publicCompanies collection is currently empty (pre-migration)
     if (companies.length === 0) {
-      // Safely aggregate company cards from active published jobs
-      const jobs = await getJobs({ onlyActive: true });
       const compMap = new Map();
-      jobs.forEach((job) => {
+      activeJobs.forEach((job) => {
         if (job.companyName) {
           const key = job.companyName.trim().toLowerCase();
+          const jobLogo = cleanCompanyLogo(job.companyLogo);
           if (compMap.has(key)) {
             const c = compMap.get(key);
             c.openRolesCount += 1;
+            if (!c.logo && jobLogo) {
+              c.logo = jobLogo;
+              c.companyLogo = jobLogo;
+            }
           } else {
             compMap.set(key, {
               id: job.companyId || `comp-${key}`,
               name: job.companyName.trim(),
               companyName: job.companyName.trim(),
-              logo: job.companyLogo || "/zen.jpeg",
+              logo: jobLogo,
+              companyLogo: jobLogo,
               location: job.location || "India",
               industry: job.category || "Staffing & Manpower",
               openRolesCount: 1,
@@ -935,11 +1030,19 @@ export const getAdminCompanies = async () => {
       .filter((u) => u.role === "company" || u.role === "employer");
 
     // Also get jobs count for each company
-    const jobs = await getJobs();
+    const jobs = await getJobs({ isAdmin: true });
     return companies.map((c) => {
       const matchJobs = jobs.filter((j) => j.companyId === c.id || j.companyName?.toLowerCase() === c.companyName?.toLowerCase());
+      const resolvedLogo =
+        cleanCompanyLogo(c.logo) ||
+        cleanCompanyLogo(c.companyLogo) ||
+        cleanCompanyLogo(c.companyData?.logo) ||
+        cleanCompanyLogo(matchJobs.find((j) => cleanCompanyLogo(j.companyLogo))?.companyLogo) ||
+        "";
       return {
         ...c,
+        logo: resolvedLogo,
+        companyLogo: resolvedLogo,
         totalJobs: matchJobs.length,
         status: c.status || (c.approved ? "approved" : "pending"),
       };
@@ -947,6 +1050,59 @@ export const getAdminCompanies = async () => {
   } catch (error) {
     console.error("Error fetching admin companies:", error);
     return [];
+  }
+};
+
+/**
+ * Sync company profile details & uploaded logo to publicCompanies and published jobs
+ */
+export const syncCompanyProfileAssets = async (companyId, profileFields = {}) => {
+  if (!companyId) return { success: false };
+  try {
+    const cleanLogo = cleanCompanyLogo(profileFields.logo || profileFields.companyLogo || profileFields.logoUrl);
+
+    // 1. Update publicCompanies/{companyId} if it exists
+    try {
+      const pubRef = doc(db, "publicCompanies", companyId);
+      const pubSnap = await getDoc(pubRef);
+      if (pubSnap.exists()) {
+        await updateDoc(pubRef, {
+          ...(profileFields.companyName ? { companyName: profileFields.companyName, name: profileFields.companyName } : {}),
+          ...(profileFields.industry ? { industry: profileFields.industry } : {}),
+          ...(profileFields.location ? { location: profileFields.location } : {}),
+          ...(profileFields.website !== undefined ? { website: profileFields.website } : {}),
+          ...(profileFields.about !== undefined ? { about: profileFields.about } : {}),
+          logo: cleanLogo,
+          companyLogo: cleanLogo,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (pubErr) {
+      console.warn("publicCompanies sync notice:", pubErr);
+    }
+
+    // 2. Update companyLogo on all jobs owned by this company
+    try {
+      const q = query(collection(db, "jobs"), where("companyId", "==", companyId));
+      const jobSnap = await getDocs(q);
+      if (!jobSnap.empty) {
+        const updates = jobSnap.docs.map((d) =>
+          updateDoc(d.ref, {
+            companyLogo: cleanLogo,
+            ...(profileFields.companyName ? { companyName: profileFields.companyName } : {}),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {})
+        );
+        await Promise.all(updates);
+      }
+    } catch (jobsErr) {
+      console.warn("Company jobs logo sync notice:", jobsErr);
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.warn("syncCompanyProfileAssets error:", error);
+    return { success: false, error: error.message };
   }
 };
 
@@ -970,14 +1126,20 @@ export const updateCompanyApproval = async (companyId, status, decisionNote = ""
       const snap = await getDoc(compRef);
       if (snap.exists()) {
         const d = snap.data();
+        const resolvedLogo =
+          cleanCompanyLogo(d.logo) ||
+          cleanCompanyLogo(d.companyLogo) ||
+          cleanCompanyLogo(d.logoUrl) ||
+          cleanCompanyLogo(d.companyData?.logo) ||
+          "";
         await setDoc(
           doc(db, "publicCompanies", companyId),
           {
             id: companyId,
             companyName: d.companyName || d.displayName || "Partner Organization",
             name: d.companyName || d.displayName || "Partner Organization",
-            logo: d.logo || d.companyLogo || "/zen.jpeg",
-            companyLogo: d.logo || d.companyLogo || "/zen.jpeg",
+            logo: resolvedLogo,
+            companyLogo: resolvedLogo,
             location: d.location || "India",
             industry: d.industry || "Staffing & Manpower",
             companyType: d.companyType || "Private Limited",

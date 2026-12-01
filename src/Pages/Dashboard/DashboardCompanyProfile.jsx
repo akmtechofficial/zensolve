@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { db } from '../../firebaseConfig';
 import { doc, getDoc, updateDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { uploadCompanyLogo, validateLogoFile, MAX_LOGO_SIZE_KB } from '../../services/storageService';
+import { cleanCompanyLogo, syncCompanyProfileAssets } from '../../services/recruitmentService';
 import {
   FaBuilding,
   FaGlobe,
@@ -52,7 +53,7 @@ const DashboardCompanyProfile = () => {
             teamSize: data.teamSize || data.companySize || '',
             founded: data.founded || data.foundedYear || '',
             about: data.description || data.about || '',
-            logoUrl: data.logo || data.companyLogo || '',
+            logoUrl: cleanCompanyLogo(data.logo || data.companyLogo || ''),
           });
         }
       } catch (err) {
@@ -99,6 +100,7 @@ const DashboardCompanyProfile = () => {
     setErrorMsg('');
 
     try {
+      const cleanedLogo = cleanCompanyLogo(companyInfo.logoUrl);
       const userRef = doc(db, 'users', user.uid);
       await setDoc(
         userRef,
@@ -114,12 +116,22 @@ const DashboardCompanyProfile = () => {
           foundedYear: companyInfo.founded,
           about: companyInfo.about,
           description: companyInfo.about,
-          logo: companyInfo.logoUrl,
-          companyLogo: companyInfo.logoUrl,
+          logo: cleanedLogo,
+          companyLogo: cleanedLogo,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
+
+      // Sync updated logo & details to publicCompanies directory and existing jobs
+      await syncCompanyProfileAssets(user.uid, {
+        companyName: companyInfo.name,
+        industry: companyInfo.industry,
+        location: companyInfo.location,
+        website: companyInfo.website,
+        about: companyInfo.about,
+        logo: cleanedLogo,
+      });
 
       setSuccess(true);
       setTimeout(() => setSuccess(false), 5000);

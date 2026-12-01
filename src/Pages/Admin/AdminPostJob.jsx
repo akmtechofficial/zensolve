@@ -4,6 +4,7 @@ import AdminLayout from './AdminLayout';
 import {
   getAdminCompanies,
   createJob,
+  cleanCompanyLogo,
 } from '../../services/recruitmentService';
 import { notifyAdminOfNewJob } from '../../services/emailService';
 import { uploadCompanyLogo, validateLogoFile, MAX_LOGO_SIZE_KB } from '../../services/storageService';
@@ -154,7 +155,7 @@ const AdminPostJob = () => {
 
   const handleSelectCompany = (comp) => {
     setSelectedCompany(comp);
-    setLogoPreview(comp.logo || comp.companyData?.logo || '');
+    setLogoPreview(cleanCompanyLogo(comp.logo || comp.companyLogo || comp.companyData?.logo || ''));
     setFormData((prev) => ({
       ...prev,
       clientCompanyName: prev.clientCompanyName || comp.companyName || '',

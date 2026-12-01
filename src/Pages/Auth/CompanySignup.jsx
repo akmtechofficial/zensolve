@@ -136,7 +136,7 @@ const CompanySignup = () => {
         displayName: formData.hrName,
       });
 
-      let finalLogoUrl = formData.logo || '/zen.jpeg';
+      let finalLogoUrl = formData.logo && formData.logo !== '/zen.jpeg' ? formData.logo : '';
       if (logoFile) {
         try {
           const uploadRes = await uploadCompanyLogo(user.uid, logoFile);
