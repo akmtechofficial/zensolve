@@ -18,7 +18,7 @@ import {
 } from 'react-icons/fa';
 
 const DashboardCompanyProfile = () => {
-  const { user, userData } = useAuth();
+  const { user, userData, refreshUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
   const [success, setSuccess] = useState(false);
@@ -45,6 +45,7 @@ const DashboardCompanyProfile = () => {
         const snap = await getDoc(docRef);
         if (snap.exists()) {
           const data = snap.data();
+          const cleanedLogo = cleanCompanyLogo(data.logo || data.companyLogo || '');
           setCompanyInfo({
             name: data.companyName || data.displayName || '',
             industry: data.industry || 'Technology & Services',
@@ -53,8 +54,18 @@ const DashboardCompanyProfile = () => {
             teamSize: data.teamSize || data.companySize || '',
             founded: data.founded || data.foundedYear || '',
             about: data.description || data.about || '',
-            logoUrl: cleanCompanyLogo(data.logo || data.companyLogo || ''),
+            logoUrl: cleanedLogo,
           });
+          if (cleanedLogo && (data.approved || data.status === 'approved')) {
+            syncCompanyProfileAssets(user.uid, {
+              companyName: data.companyName || data.displayName || '',
+              industry: data.industry || 'Technology & Services',
+              location: data.location || '',
+              website: data.website || '',
+              about: data.description || data.about || '',
+              logo: cleanedLogo,
+            }).catch(() => {});
+          }
         }
       } catch (err) {
         console.error('Failed to load company profile:', err);
@@ -100,6 +111,7 @@ const DashboardCompanyProfile = () => {
           companyName: companyInfo.name,
           logo: res.downloadURL,
         });
+        if (refreshUser) await refreshUser();
       } catch (persistErr) {
         console.warn('Immediate logo persist notice:', persistErr);
       }
@@ -152,6 +164,7 @@ const DashboardCompanyProfile = () => {
         about: companyInfo.about,
         logo: cleanedLogo,
       });
+      if (refreshUser) await refreshUser();
 
       setSuccess(true);
       setTimeout(() => setSuccess(false), 5000);

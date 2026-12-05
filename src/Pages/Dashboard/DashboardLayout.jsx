@@ -17,6 +17,7 @@ import {
   FaCog,
 } from 'react-icons/fa';
 import { cn } from '../../utils/cn';
+import { cleanCompanyLogo } from '../../services/recruitmentService';
 
 const DashboardLayout = ({ children, title, subtitle, actions }) => {
   const { user, userData, isApprovedCompany, logout } = useAuth();
@@ -48,6 +49,9 @@ const DashboardLayout = ({ children, title, subtitle, actions }) => {
   };
 
   const companyName = userData?.companyName || 'Your Organization';
+  const companyLogo = cleanCompanyLogo(
+    userData?.logo || userData?.companyLogo || userData?.companyData?.logo || ''
+  );
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col md:flex-row relative overflow-hidden">
@@ -104,8 +108,22 @@ const DashboardLayout = ({ children, title, subtitle, actions }) => {
 
           {/* Organization badge */}
           <div className="p-3 mx-4 my-3 rounded-2xl bg-slate-50 border border-slate-200/90 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 font-bold flex items-center justify-center text-xs shadow-xs flex-shrink-0">
-              {companyName.charAt(0)}
+            <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-indigo-600 font-bold flex items-center justify-center text-xs shadow-xs flex-shrink-0 overflow-hidden">
+              {companyLogo ? (
+                <img
+                  src={companyLogo}
+                  alt={companyName}
+                  className="w-full h-full object-contain p-0.5"
+                  onError={(e) => {
+                    e.target.style.display = 'none';
+                    if (e.target.parentNode) e.target.parentNode.textContent = companyName.charAt(0);
+                  }}
+                />
+              ) : (
+                <span className="w-full h-full bg-indigo-50 flex items-center justify-center">
+                  {companyName.charAt(0)}
+                </span>
+              )}
             </div>
             <div className="overflow-hidden">
               <span className="text-xs font-bold text-slate-900 block truncate">

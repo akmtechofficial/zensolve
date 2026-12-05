@@ -1061,21 +1061,24 @@ export const syncCompanyProfileAssets = async (companyId, profileFields = {}) =>
   try {
     const cleanLogo = cleanCompanyLogo(profileFields.logo || profileFields.companyLogo || profileFields.logoUrl);
 
-    // 1. Update publicCompanies/{companyId} if it exists
+    // 1. Update or create publicCompanies/{companyId}
     try {
       const pubRef = doc(db, "publicCompanies", companyId);
       const pubSnap = await getDoc(pubRef);
+      const pubPayload = {
+        ...(profileFields.companyName ? { companyName: profileFields.companyName, name: profileFields.companyName } : {}),
+        ...(profileFields.industry ? { industry: profileFields.industry } : {}),
+        ...(profileFields.location ? { location: profileFields.location } : {}),
+        ...(profileFields.website !== undefined ? { website: profileFields.website } : {}),
+        ...(profileFields.about !== undefined ? { about: profileFields.about } : {}),
+        logo: cleanLogo,
+        companyLogo: cleanLogo,
+        updatedAt: serverTimestamp(),
+      };
       if (pubSnap.exists()) {
-        await updateDoc(pubRef, {
-          ...(profileFields.companyName ? { companyName: profileFields.companyName, name: profileFields.companyName } : {}),
-          ...(profileFields.industry ? { industry: profileFields.industry } : {}),
-          ...(profileFields.location ? { location: profileFields.location } : {}),
-          ...(profileFields.website !== undefined ? { website: profileFields.website } : {}),
-          ...(profileFields.about !== undefined ? { about: profileFields.about } : {}),
-          logo: cleanLogo,
-          companyLogo: cleanLogo,
-          updatedAt: serverTimestamp(),
-        });
+        await updateDoc(pubRef, pubPayload);
+      } else {
+        await setDoc(pubRef, { id: companyId, ...pubPayload }, { merge: true });
       }
     } catch (pubErr) {
       console.warn("publicCompanies sync notice:", pubErr);
